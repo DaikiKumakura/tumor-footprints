@@ -1,0 +1,83 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from tumor_footprints_validator import audit
+
+ROOT = Path(__file__).resolve().parents[1]
+EX = ROOT / "examples"
+
+
+class ValidatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory(prefix="score audit ")
+        self.addCleanup(self.temp.cleanup)
+        self.paths = {}
+        for name in ("weights", "expression", "groups"):
+            path = Path(self.temp.name) / (name + ".tsv")
+            path.write_bytes((EX / (name + ".tsv")).read_bytes())
+            self.paths[name] = path
+
+    def compute(self, fit="fit", eval="eval", minimum=1.0):
+        return audit(*(self.paths[n] for n in ("weights", "expression", "groups")), fit, eval, minimum)
+
+    def rewrite(self, kind, before, after):
+        p = self.paths[kind]
+        p.write_text(p.read_text(encoding="utf-8").replace(before, after), encoding="utf-8")
+
+    def test_golden(self):
+        report = self.compute()
+        self.assertEqual(2.0, report["comparison_minus_control"])
+        self.assertEqual({"control": 2, "comparison": 2}, report["sample_counts"])
+        self.assertEqual(1.0, report["coverage"]["weight_mass_fraction"])
+        self.assertEqual({k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in self.paths.items()},
+                         report["input_sha256"])
+        self.assertNotIn("Q1", json.dumps(report))
+
+    def test_bad_sample(self):
+        self.rewrite("groups", "Q1", "QX")
+        with self.assertRaisesRegex(ValueError, "sample IDs"):
+            self.compute()
+
+    def test_duplicate_feature(self):
+        self.rewrite("weights", "F3", "F2")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.compute()
+
+    def test_nonfinite(self):
+        self.rewrite("expression", "F3\t4", "F3\tNaN")
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            self.compute()
+
+    def test_insufficient_coverage_and_override(self):
+        self.rewrite("expression", "F3", "UNMATCHED")
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.compute()
+        self.assertEqual(.75, self.compute(minimum=.75)["coverage"]["weight_mass_fraction"])
+
+    def test_same_cohort_label(self):
+        with self.assertRaisesRegex(ValueError, "cohort labels"):
+            self.compute(fit="same", eval=" SAME ")
+
+    def test_wrong_column_count(self):
+        self.rewrite("weights", "F3\t1", "F3\t1\tspare")
+        with self.assertRaisesRegex(ValueError, "column count"):
+            self.compute()
+
+    def test_cli_exit_and_no_stdout(self):
+        args = [sys.executable, "-I", str(ROOT / "tumor_footprints_validator.py"),
+                "--fit-cohort", "fit", "--evaluation-cohort", "evaluation"]
+        for k, v in self.paths.items():
+            args += ["--" + k, str(v)]
+        a = subprocess.run(args, cwd=self.temp.name, capture_output=True, check=True)
+        b = subprocess.run(args, cwd=self.temp.name, capture_output=True, check=True)
+        self.assertEqual(a.stdout, b.stdout)
+        self.assertEqual(2.0, json.loads(a.stdout)["comparison_minus_control"])
+        self.rewrite("groups", "Q1", "QX")
+        bad = subprocess.run(args, cwd=self.temp.name, capture_output=True)
+        self.assertEqual(2, bad.returncode)
+        self.assertEqual(b"", bad.stdout)
