@@ -16,11 +16,20 @@ python tumor_footprints_validator.py --weights examples/weights.tsv --expression
 python -m unittest discover -s tests -v
 ```
 
-The invented four-sample example has full coverage and a comparison-minus-control
-difference of 2.0. The CLI writes JSON to standard output; invalid inputs give
-exit status 2 and no report. It does not download files or transmit inputs.
-Input hashes and aggregate metrics can still be sensitive: review reports before
-sharing them.
+The invented four-sample example reports 3/3 matched features, weight coverage
+of 1.0, a control mean of 1.75, and a comparison mean of 3.75. Its
+comparison-minus-control difference is 2.0, in score units: it is not a fold
+change, p-value, or estimate of clinical benefit. The CLI writes JSON to
+standard output; invalid inputs give exit status 2 and no report.
+
+## Use your own score
+
+Start with coefficients fixed before this evaluation and a prepared expression
+table on the same scale as the score expects. Replace the three example paths
+and both cohort labels. A useful first check is whether the score difference
+has the direction you specified before looking at the evaluation data. Report
+the group sizes and coverage alongside that contrast; do not use this tool to
+choose a cutoff, estimate uncertainty, or select among candidate scores.
 
 | TSV | Exact layout |
 |---|---|
@@ -28,8 +37,8 @@ sharing them.
 | expression | `feature`, then one named column per sample |
 | groups | `sample`, `group`, with at least two samples each in `control` and `comparison` |
 
-Use UTF-8, unique row labels, identical sample ID sets and finite values. Feature
-labels are matched exactly. Weight coverage is the matched fraction of the
+Use UTF-8, unique row labels, identical sample ID sets and finite values. Each
+input TSV is limited to 32 MiB. Feature labels are matched exactly. Weight coverage is the matched fraction of the
 total absolute nonzero weight. The default requires 100%; a lower threshold
 requires an explicit `--min-coverage` and changes how you should compare scores.
 Each sample score is the signed weighted mean of observed features, normalized
@@ -39,3 +48,12 @@ This tool does not demonstrate clinical validity, infer a biological mechanism,
 estimate uncertainty, or certify independent cohorts. The label check catches
 identical caller-provided cohort labels, not participant overlap or hidden
 dependencies. It does not include trained weights, study data, or results.
+
+The CLI does not download files or transmit inputs. Exact input-byte SHA-256
+hashes let you check which files were used, but changing only the line endings
+also changes a hash. Hashes and aggregate metrics can still be sensitive:
+review the JSON before sharing it.
+
+## License
+
+[MIT](LICENSE), for the code in this repository.

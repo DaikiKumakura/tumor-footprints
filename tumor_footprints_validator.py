@@ -13,12 +13,18 @@ MAX_BYTES = 32 * 1024 * 1024
 
 
 def table(path):
-    with Path(path).open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 1)
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+    except OSError:
+        raise ValueError("cannot read an input TSV; check paths and permissions") from None
     if len(raw) > MAX_BYTES:
         raise ValueError("TSV exceeds the 32 MiB input limit")
-    reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""),
-                        delimiter="\t", strict=True)
+    try:
+        decoded = raw.decode("utf-8-sig")
+    except UnicodeError:
+        raise ValueError("input TSV is not valid UTF-8") from None
+    reader = csv.reader(io.StringIO(decoded, newline=""), delimiter="\t", strict=True)
     header = next(reader, [])
     if (not header or any(not v or v != v.strip() for v in header)
             or len(set(header)) != len(header)):
@@ -43,7 +49,10 @@ def by_id(rows):
 
 
 def finite(s):
-    x = float(s)
+    try:
+        x = float(s)
+    except ValueError:
+        raise ValueError("invalid numeric value") from None
     if not math.isfinite(x):
         raise ValueError("non-finite numeric value")
     return x

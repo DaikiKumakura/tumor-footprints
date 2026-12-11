@@ -81,3 +81,28 @@ class ValidatorTests(unittest.TestCase):
         bad = subprocess.run(args, cwd=self.temp.name, capture_output=True)
         self.assertEqual(2, bad.returncode)
         self.assertEqual(b"", bad.stdout)
+
+    def test_cli_errors_do_not_echo_sample_path_or_cell_value(self):
+        args = [sys.executable, "-I", str(ROOT / "tumor_footprints_validator.py"),
+                "--fit-cohort", "fit", "--evaluation-cohort", "evaluation"]
+        for k, v in self.paths.items():
+            args += ["--" + k, str(v)]
+        sentinel = "DO_NOT_PRINT_EXAMPLE_IDENTIFIER"
+        self.rewrite("expression", "F3\t4", "F3\t" + sentinel)
+        bad = subprocess.run(args, capture_output=True)
+        self.assertEqual(2, bad.returncode)
+        self.assertEqual(b"", bad.stdout)
+        self.assertIn(b"invalid numeric value", bad.stderr)
+        self.assertNotIn(sentinel.encode(), bad.stderr)
+
+        args[args.index("--expression") + 1] = str(Path(self.temp.name) / sentinel)
+        missing = subprocess.run(args, capture_output=True)
+        self.assertEqual(2, missing.returncode)
+        self.assertEqual(b"", missing.stdout)
+        self.assertIn(b"cannot read an input TSV", missing.stderr)
+        self.assertNotIn(sentinel.encode(), missing.stderr)
+
+    def test_invalid_utf8(self):
+        self.paths["groups"].write_bytes(b"sample\tgroup\n\xff\tcontrol\n")
+        with self.assertRaisesRegex(ValueError, "valid UTF-8"):
+            self.compute()
