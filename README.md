@@ -39,8 +39,10 @@ choose a cutoff, estimate uncertainty, or select among candidate scores.
 
 Use UTF-8, unique row labels, identical sample ID sets and finite values. Each
 input TSV is limited to 32 MiB. Feature labels are matched exactly. Weight coverage is the matched fraction of the
-total absolute nonzero weight. The default requires 100%; a lower threshold
-requires an explicit `--min-coverage` and changes how you should compare scores.
+total absolute nonzero weight. The default (or explicit `--min-coverage 1`)
+requires every feature with a nonzero weight, even if the reported fraction
+would round to 100%. A lower threshold explicitly permits partial coverage
+and changes how you should compare scores.
 Each sample score is the signed weighted mean of observed features, normalized
 by their absolute weight sum.
 

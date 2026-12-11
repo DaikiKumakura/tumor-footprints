@@ -82,6 +82,37 @@ class ValidatorTests(unittest.TestCase):
         self.assertEqual(2, bad.returncode)
         self.assertEqual(b"", bad.stdout)
 
+    def test_cli_full_coverage_requires_every_nonzero_feature(self):
+        args = [sys.executable, "-I", str(ROOT / "tumor_footprints_validator.py"),
+                "--fit-cohort", "fit", "--evaluation-cohort", "evaluation"]
+        for k, v in self.paths.items():
+            args += ["--" + k, str(v)]
+        weights = self.paths["weights"]
+        original = weights.read_bytes().rstrip(b"\r\n")
+        for coefficient in (b"1e-16", b"-1e-16"):
+            weights.write_bytes(original + b"\nABSENT\t" + coefficient + b"\n")
+            for option in ([], ["--min-coverage", "1"]):
+                with self.subTest(coefficient=coefficient, option=option):
+                    result = subprocess.run(args + option, cwd=self.temp.name, capture_output=True)
+                    self.assertEqual(2, result.returncode)
+                    self.assertEqual(b"", result.stdout)
+                    self.assertIn(b"matched 3 of 4", result.stderr)
+                    self.assertNotIn(b"ABSENT", result.stderr)
+
+        partial = subprocess.run(args + ["--min-coverage", "0.9"],
+                                 cwd=self.temp.name, capture_output=True, check=True)
+        coverage = json.loads(partial.stdout)["coverage"]
+        self.assertEqual(3, coverage["matched_features"])
+        self.assertEqual(4, coverage["nonzero_weights"])
+        self.assertEqual(1.0, coverage["weight_mass_fraction"])
+
+        weights.write_bytes(original + b"\nABSENT\t-0.0\n")
+        full = subprocess.run(args, cwd=self.temp.name, capture_output=True, check=True)
+        report = json.loads(full.stdout)
+        self.assertEqual(3, report["coverage"]["matched_features"])
+        self.assertEqual(3, report["coverage"]["nonzero_weights"])
+        self.assertEqual(2.0, report["comparison_minus_control"])
+
     def test_cli_errors_do_not_echo_sample_path_or_cell_value(self):
         args = [sys.executable, "-I", str(ROOT / "tumor_footprints_validator.py"),
                 "--fit-cohort", "fit", "--evaluation-cohort", "evaluation"]

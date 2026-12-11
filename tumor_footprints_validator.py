@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import sys
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MAX_BYTES = 32 * 1024 * 1024
 
 
@@ -81,6 +81,8 @@ def audit(weights_path, expression_path, groups_path, fit, evaluation, minimum=1
     if set(groups.values()) != {"control", "comparison"} or min(tuple(groups.values()).count(k) for k in ("control", "comparison")) < 2:
         raise ValueError("control and comparison each need at least two samples")
     matched = sorted(w.keys() & expression.keys())
+    if minimum == 1.0 and len(matched) != len(w):
+        raise ValueError(f"full weight coverage requires all nonzero features; matched {len(matched)} of {len(w)}")
     denominator = math.fsum(abs(w[k]) for k in matched)
     coverage = denominator / math.fsum(abs(v) for v in w.values())
     if not matched or coverage < minimum:
